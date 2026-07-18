@@ -11,13 +11,27 @@ Assets :: struct {
 	music:  rl.Music,
 }
 
+GameMode :: enum {
+	Playing,
+	GameOver,
+}
+
 GameState :: struct {
 	player:      Player,
 	enemies:     [dynamic]Enemy,
 	bullets:     [dynamic]Bullet,
 	spawn_timer: f32,
-	game_over:   bool,
+	game_mode:   GameMode,
 	assets:      Assets,
+}
+
+// Free old resources
+restart_game :: proc(state: ^GameState) {
+	delete(state.enemies)
+	delete(state.bullets)
+
+	state.enemies = make([dynamic]Enemy, 0, 64)
+	state.bullets = make([dynamic]Bullet, 0, 128)
 }
 
 main :: proc() {
@@ -29,7 +43,9 @@ main :: proc() {
 	state := GameState {
 		player = {500, 0},
 		spawn_timer = 0.5,
-		game_over = false,
+		game_mode = .Playing,
+		enemies = make([dynamic]Enemy, 0, 64),
+		bullets = make([dynamic]Bullet, 0, 128),
 		assets = {
 			enemy = rl.LoadTexture("./assets/enemies.png"),
 			bullet = rl.LoadTexture("./assets/bullet.png"),
@@ -46,6 +62,8 @@ main :: proc() {
 	defer rl.UnloadTexture(state.assets.bullet)
 	defer rl.UnloadSound(state.assets.shoot)
 	defer rl.UnloadMusicStream(state.assets.music)
+	defer delete(state.enemies)
+	defer delete(state.bullets)
 
 	game_loop: for !rl.WindowShouldClose() {
 		rl.UpdateMusicStream(state.assets.music)
@@ -77,7 +95,7 @@ update :: proc(state: ^GameState) {
 	case .None:
 	}
 
-	if !state.game_over {
+	if state.game_mode == .Playing {
 		state.spawn_timer -= rl.GetFrameTime()
 
 		if state.spawn_timer <= 0 {
@@ -87,6 +105,11 @@ update :: proc(state: ^GameState) {
 				Enemy{pos = {x, -50}, vel = {0, 400}, texture_index = rand.int_range(0, 3)},
 			)
 			state.spawn_timer = 0.5
+		}
+	} else {
+		if rl.IsKeyPressed(.R) {
+			restart_game(state)
+			state.game_mode = .Playing
 		}
 	}
 
@@ -121,7 +144,7 @@ collisions :: proc(state: ^GameState) {
 	for i := len(state.enemies) - 1; i >= 0; i -= 1 {
 		enemy := state.enemies[i]
 		if check_enemy_player_collision(enemy, state.player, state.assets) {
-			state.game_over = true
+			state.game_mode = .GameOver
 			unordered_remove(&state.enemies, i)
 			continue
 		}
@@ -147,8 +170,8 @@ draw :: proc(state: GameState) {
 		draw_bullet(bullet, state.assets)
 	}
 
-	if state.game_over {
-		text := rl.TextFormat("Game over. Reopen to play again :)")
+	if state.game_mode == .GameOver {
+		text := rl.TextFormat("Game over. Press R start again :)")
 		text_width := rl.MeasureText(text, 50)
 
 		rl.DrawText(
